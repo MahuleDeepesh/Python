@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<questions>
+  <question id="1">
+    <text>What is a Python list comprehension?</text>
+    <option>A concise way to create lists</option>
+    <option>A function that returns lists</option>
+    <option>A type of module</option>
+    <answer>A concise way to create lists</answer>
+  </question>
+  <question id="2">
+    <text>Explain the difference between `list` and `tuple`.</text>
+    <option>Lists are mutable, tuples are immutable</option>
+    <option>Tuples have methods lists do not</option>
+    <option>Lists are faster</option>
+    <answer>Lists are mutable, tuples are immutable</answer>
+  </question>
+</questions>

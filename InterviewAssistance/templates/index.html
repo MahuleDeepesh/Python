@@ -1,0 +1,399 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview Assistant</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#f7f9fb; --card:#ffffff; --muted:#6b7280; --accent:#2563eb; --accent-2:#0ea5a4;
+    }
+    html,body{height:100%}
+    body { font-family: Inter, Arial, sans-serif; margin: 24px; background:var(--bg); color:#0f172a }
+    .container{max-width:1000px;margin:0 auto}
+    h1{font-weight:600;margin-bottom:12px}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:14px}
+    select,input{padding:8px;border:1px solid #e6eef8;border-radius:6px;background:#fff}
+    button{background:var(--accent);color:#fff;border:none;padding:8px 10px;border-radius:6px;cursor:pointer}
+    button.secondary{background:#fff;color:var(--accent);border:1px solid #dbeafe}
+    #question{margin-top:12px;padding:16px;border-radius:8px;background:var(--card);box-shadow:0 1px 2px rgba(15,23,42,0.04)}
+    .option{margin:8px 0;padding:8px;border-radius:6px;background:#fbfdff;border:1px solid #f1f8ff}
+    #chat{background:var(--card);box-shadow:0 1px 2px rgba(15,23,42,0.04)}
+    #messages div{padding:6px;border-radius:6px}
+    #messages div:nth-child(odd){background:#f8fafc}
+    code{background:#f1f5f9;padding:2px 6px;border-radius:4px;color:#0f172a}
+    .muted{color:var(--muted);font-size:0.95em}
+  </style>
+</head>
+<body>
+  <div class="container py-4">
+    <h1>Interview Assistant</h1>
+  <div class="controls d-flex align-items-center gap-2">
+    <label for="tech">Choose technology:</label>
+    <select id="tech" class="form-select w-auto">
+      {% for t in techs %}
+        <option value="{{ t }}">{{ t }}</option>
+      {% endfor %}
+    </select>
+    <button id="loadBtn" class="btn btn-primary">Load Questions</button>
+    <button id="voiceTechBtn" class="btn btn-outline-secondary">🎤 Speak Tech</button>
+    <div style="margin-left:auto; display:flex; gap:8px; align-items:center">
+      <div class="muted">Session: <span id="sessionLabel">(none)</span></div>
+      <button id="deleteSession" class="btn btn-outline-danger">Delete Session Data</button>
+    </div>
+  </div>
+  
+  <!-- Confirmation modal (Bootstrap) -->
+  <div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-body" id="confirmMessage">Are you sure?</div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="confirmCancel">Cancel</button>
+          <button type="button" class="btn btn-danger" id="confirmOk">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="question">
+    <div id="qText">No question loaded.</div>
+    <div id="options"></div>
+    <div style="margin-top:8px;">
+      <button id="prev" class="secondary">Prev</button>
+      <button id="next" class="secondary">Next</button>
+      <button id="read">🔊 Read Question</button>
+      <button id="answerVoice">🎤 Answer by Voice</button>
+    </div>
+    <div style="margin-top:8px;">Spoken answer: <span id="spokenAnswer"></span></div>
+  </div>
+
+  <!-- Chat / Two-way area -->
+  <div id="chat" style="margin-top:18px; padding:12px; border-radius:8px;">
+    <h3>Interview Conversation</h3>
+    <ul id="messages" class="list-group" style="min-height:120px; max-height:300px; overflow:auto; padding:8px;"></ul>
+    <div style="margin-top:8px; display:flex; gap:8px;">
+      <input id="typedAnswer" placeholder="Type your answer or question..." class="form-control" style="flex:1" />
+      <button id="sendTyped" class="btn btn-primary">Send</button>
+      <button id="endInterview" class="btn btn-outline-secondary">End Interview</button>
+    </div>
+  </div>
+
+  <!-- stray debug lines removed -->
+  
+  <!-- Camera controls -->
+  <div id="cameraArea" style="margin-top:18px; padding:12px; border-radius:8px; background:var(--card);">
+    <h3>Camera (optional)</h3>
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div>
+        <video id="video" autoplay playsinline style="width:320px;height:240px;background:#000;border-radius:6px"></video>
+        <div style="margin-top:8px; display:flex; gap:8px">
+          <button id="enableCam" class="btn btn-outline-secondary">Enable Camera</button>
+          <button id="capturePhoto" class="btn btn-outline-secondary">Capture Photo</button>
+          <button id="recordVideo" class="btn btn-outline-secondary">Start Recording</button>
+        </div>
+      </div>
+      <div style="flex:1">
+        <div id="previewLabel" class="muted">Preview</div>
+        <div id="preview" style="margin-top:8px;"></div>
+      </div>
+    </div>
+  </div>
+<script>
+let questions = []
+let idx = 0
+let currentTech = ''
+let currentSession = null
+
+// Escape HTML to avoid injecting markup, then convert backtick spans to <code>
+function escapeHtml(unsafe){
+  return unsafe
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+
+function humanize(text){
+  if(!text) return ''
+  // first escape all HTML
+  let s = escapeHtml(String(text))
+  // convert backtick-wrapped code spans to <code>
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+  // convert double newlines to paragraphs
+  s = s.replace(/\n\n+/g, '<p></p>')
+  return s
+}
+
+async function loadQuestions(){
+  const tech = document.getElementById('tech').value
+  currentTech = tech
+  // create fresh session id for this interview
+  currentSession = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('s' + Date.now())
+  document.getElementById('sessionLabel').textContent = currentSession
+  const res = await fetch('/questions?tech='+encodeURIComponent(tech))
+  const data = await res.json()
+  questions = data.questions
+  idx = 0
+  renderQuestion()
+  // push system message when question loaded
+  if(questions.length){
+    appendMessage('system', humanize(questions[idx].text))
+    speakText(questions[idx].text)
+  }
+}
+
+function renderQuestion(){
+  const qDiv = document.getElementById('qText')
+  const optsDiv = document.getElementById('options')
+  if(!questions.length){ qDiv.textContent = 'No questions for this technology.'; optsDiv.innerHTML=''; return }
+  const q = questions[idx]
+  qDiv.innerHTML = `<strong>${idx+1}.</strong> ` + humanize(q.text)
+  optsDiv.innerHTML = ''
+  q.options.forEach((o,i)=>{
+    const d = document.createElement('div')
+    d.className='option'
+    d.innerHTML = '<strong>' + String.fromCharCode(65+i) + '.</strong> ' + humanize(o)
+    optsDiv.appendChild(d)
+  })
+}
+
+document.getElementById('loadBtn').addEventListener('click', loadQuestions)
+document.getElementById('next').addEventListener('click', ()=>{ if(idx<questions.length-1){ idx++; renderQuestion() } })
+document.getElementById('prev').addEventListener('click', ()=>{ if(idx>0){ idx--; renderQuestion() } })
+
+document.getElementById('read').addEventListener('click', ()=>{
+  if(!questions.length) return
+  const text = questions[idx].text
+  const u = new SpeechSynthesisUtterance(text)
+  window.speechSynthesis.speak(u)
+})
+
+function speakText(text){
+  try{
+    const u = new SpeechSynthesisUtterance(text)
+    window.speechSynthesis.speak(u)
+  }catch(e){ }
+}
+
+// Utility: create a SpeechRecognition instance with handlers, or return null
+function createRecognition(onResult){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+  if(!SR) return null
+  try{
+    const r = new SR()
+    r.lang = 'en-US'
+    r.interimResults = false
+    r.maxAlternatives = 1
+    r.onresult = (e)=>{ const t = e.results[0][0].transcript; onResult(t) }
+    r.onstart = ()=>{ document.getElementById('recStatus').textContent = 'listening...' }
+    r.onend = ()=>{ document.getElementById('recStatus').textContent = 'idle' }
+    r.onerror = (ev)=>{ document.getElementById('recStatus').textContent = 'error' }
+    return r
+  }catch(e){ return null }
+}
+
+// Answer-by-voice recognition
+const answerRec = createRecognition((text)=>{
+  document.getElementById('spokenAnswer').textContent = text
+  // submit the spoken answer to server
+  sendAnswer(text)
+})
+document.getElementById('answerVoice').addEventListener('click', ()=>{
+  if(!answerRec){ alert('SpeechRecognition not supported in this browser. Use Chrome or Edge on desktop.'); return }
+  try{ answerRec.start() }catch(e){ }
+})
+
+// Voice tech selection
+const techRec = createRecognition((text)=>{
+  const heard = text.trim().toLowerCase()
+  const sel=document.getElementById('tech')
+  for(let i=0;i<sel.options.length;i++){
+    if(sel.options[i].value.toLowerCase()===heard){ sel.selectedIndex=i; loadQuestions(); return }
+  }
+  alert('Heard: '+text+'. No matching technology.')
+})
+document.getElementById('voiceTechBtn').addEventListener('click', ()=>{
+  if(!techRec){ alert('SpeechRecognition not supported.'); return }
+  try{ techRec.start() }catch(e){ }
+})
+
+// small status indicator
+const statusEl = document.createElement('div')
+statusEl.style.marginTop='8px'
+statusEl.innerHTML = 'Recognition status: <span id="recStatus">idle</span>'
+document.getElementById('question').appendChild(statusEl)
+
+// On load, select first tech if present
+window.addEventListener('DOMContentLoaded', ()=>{
+  const sel = document.getElementById('tech')
+  if(sel.options.length>0) sel.selectedIndex = 0
+})
+</script>
+
+<script>
+// Chat helpers: append message and send answer to server
+function appendMessage(role, text){
+  const list = document.getElementById('messages')
+  const li = document.createElement('li')
+  li.className = 'list-group-item'
+  if(role === 'system'){
+    li.classList.add('list-group-item-primary')
+    li.innerHTML = '<strong>System:</strong> ' + text
+  } else {
+    li.classList.add('list-group-item-light')
+    li.innerHTML = '<strong>Candidate:</strong> ' + text
+  }
+  list.appendChild(li)
+  list.scrollTop = list.scrollHeight
+}
+
+async function sendAnswer(text){
+  if(!questions.length) {
+    alert('Load a question first.')
+    return
+  }
+  const q = questions[idx]
+  appendMessage('candidate', text)
+  // send to server
+  const res = await fetch('/answer', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ tech: currentTech || document.querySelector('#tech').value, qid: q.id, answer: text, session: currentSession })
+  })
+  const data = await res.json()
+  if(data.follow_up) appendMessage('system', data.follow_up)
+  if(data.feedback) appendMessage('system', 'Feedback: ' + data.feedback)
+  if(data.follow_up) speakText(data.follow_up)
+}
+
+document.getElementById('sendTyped').addEventListener('click', ()=>{
+  const t = document.getElementById('typedAnswer').value.trim()
+  if(!t) return
+  document.getElementById('typedAnswer').value = ''
+  sendAnswer(t)
+})
+
+document.getElementById('endInterview').addEventListener('click', ()=>{
+  alert('Interview ended. Results saved per turn in the server `results/` folder.')
+})
+</script>
+<script>
+document.getElementById('deleteSession').addEventListener('click', async ()=>{
+  if(!currentSession){ appendMessage('system','No active session to delete.'); return }
+  showConfirm('Delete all saved data for this session? This cannot be undone.', async ()=>{
+    const res = await fetch('/delete_session', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ session: currentSession }) })
+    const data = await res.json()
+    if(data.deleted){
+      appendMessage('system', 'Session data deleted.')
+      // reset UI
+      document.getElementById('messages').innerHTML = ''
+      document.getElementById('preview').innerHTML = ''
+      currentSession = null
+      document.getElementById('sessionLabel').textContent = '(none)'
+    }else{
+      appendMessage('system', 'Delete failed: ' + (data.error || data.reason || 'unknown'))
+    }
+  })
+})
+</script>
+<script>
+// Camera handling: enable camera, capture photo, record video, and upload
+let mediaStream = null
+let mediaRecorder = null
+let recordedChunks = []
+
+async function enableCamera(){
+  if(mediaStream) return
+  try{
+    mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+    const v = document.getElementById('video')
+    v.srcObject = mediaStream
+    v.play()
+  }catch(e){ alert('Unable to access camera: ' + e.message) }
+}
+
+function stopCamera(){
+  if(!mediaStream) return
+  mediaStream.getTracks().forEach(t=>t.stop())
+  mediaStream = null
+  document.getElementById('video').srcObject = null
+}
+
+document.getElementById('enableCam').addEventListener('click', ()=>{
+  enableCamera()
+})
+
+document.getElementById('capturePhoto').addEventListener('click', async ()=>{
+  if(!mediaStream){ alert('Enable camera first'); return }
+  const video = document.getElementById('video')
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth || 640
+  canvas.height = video.videoHeight || 480
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  canvas.toBlob(async (blob)=>{
+    // preview
+    const url = URL.createObjectURL(blob)
+    document.getElementById('preview').innerHTML = `<img src="${url}" style="max-width:100%;border-radius:6px" />`
+    // upload
+    const fd = new FormData()
+    fd.append('file', blob, 'capture.png')
+    fd.append('tech', currentTech || document.querySelector('#tech').value)
+    const q = questions[idx] || {}
+    fd.append('qid', q.id || '')
+    if(currentSession) fd.append('session', currentSession)
+    const res = await fetch('/upload_media', { method: 'POST', body: fd })
+    const data = await res.json()
+    appendMessage('system', 'Photo saved: ' + (data.saved || ''))
+  }, 'image/png')
+})
+
+document.getElementById('recordVideo').addEventListener('click', async ()=>{
+  if(!mediaStream){ alert('Enable camera first'); return }
+  if(!mediaRecorder || mediaRecorder.state === 'inactive'){
+    recordedChunks = []
+    mediaRecorder = new MediaRecorder(mediaStream, { mimeType: 'video/webm; codecs=vp9' })
+    mediaRecorder.ondataavailable = (e)=>{ if(e.data && e.data.size) recordedChunks.push(e.data) }
+    mediaRecorder.onstop = async ()=>{
+      const blob = new Blob(recordedChunks, { type: 'video/webm' })
+      const url = URL.createObjectURL(blob)
+      document.getElementById('preview').innerHTML = `<video src="${url}" controls style="max-width:100%"></video>`
+      const fd = new FormData()
+      fd.append('file', blob, 'recording.webm')
+      fd.append('tech', currentTech || document.querySelector('#tech').value)
+      const q = questions[idx] || {}
+      fd.append('qid', q.id || '')
+      if(currentSession) fd.append('session', currentSession)
+      const res = await fetch('/upload_media', { method: 'POST', body: fd })
+      const data = await res.json()
+      appendMessage('system', 'Video saved: ' + (data.saved || ''))
+    }
+    mediaRecorder.start()
+    document.getElementById('recordVideo').textContent = 'Stop Recording'
+  }else{
+    mediaRecorder.stop()
+    document.getElementById('recordVideo').textContent = 'Start Recording'
+  }
+})
+</script>
+<script>
+function showConfirm(message, onOk){
+  const msg = document.getElementById('confirmMessage')
+  msg.textContent = message
+  const modalEl = document.getElementById('confirmModal')
+  const bsModal = new bootstrap.Modal(modalEl)
+  const cancelBtn = document.getElementById('confirmCancel')
+  const okBtn = document.getElementById('confirmOk')
+  const onCancel = ()=>{ bsModal.hide(); cleanup() }
+  const onConfirm = async ()=>{ bsModal.hide(); cleanup(); await onOk() }
+  function cleanup(){ cancelBtn.removeEventListener('click', onCancel); okBtn.removeEventListener('click', onConfirm) }
+  cancelBtn.addEventListener('click', onCancel)
+  okBtn.addEventListener('click', onConfirm)
+  bsModal.show()
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

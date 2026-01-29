@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<questions>
+  <question id="1">
+    <text>What is the difference between `let` and `var`?</text>
+    <option>`let` is block-scoped, `var` is function-scoped</option>
+    <option>`var` is block-scoped, `let` is function-scoped</option>
+    <option>There is no difference</option>
+    <answer>`let` is block-scoped, `var` is function-scoped</answer>
+  </question>
+  <question id="2">
+    <text>What is a Promise in JavaScript?</text>
+    <option>An object representing eventual completion of async operation</option>
+    <option>A synchronous API for loops</option>
+    <option>A JavaScript testing framework</option>
+    <answer>An object representing eventual completion of async operation</answer>
+  </question>
+</questions>
